@@ -1,0 +1,20 @@
+{
+  "name": "arti-epub",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "bun run build.ts",
+    "build:prod": "NODE_ENV=production bun run build.ts",
+    "dev": "bun run --watch build.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "jszip": "^3.10.1"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.36",
+    "@types/node": "^25.3.0",
+    "typescript": "^5.9.3"
+  }
+}
