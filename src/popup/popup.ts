@@ -1,6 +1,6 @@
-import type { WorkerMessage } from "../shared/types";
+import type { WorkerMessage, MetadataConfirmedMessage } from "../shared/types";
 
-type Status = "idle" | "extracting" | "fetching" | "building" | "done" | "error";
+type Status = "idle" | "extracting" | "editing" | "fetching" | "building" | "done" | "error";
 
 const RESTRICTED_PROTOCOLS = ["chrome:", "chrome-extension:", "about:", "devtools:", "edge:"];
 
@@ -11,6 +11,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   const progressBarFill = document.getElementById("progress-bar-fill")!;
   const statusText = document.getElementById("status-text")!;
   const errorArea = document.getElementById("error-area")!;
+  const metadataForm = document.getElementById("metadata-form")!;
+  const metaTitle = document.getElementById("meta-title") as HTMLInputElement;
+  const metaAuthor = document.getElementById("meta-author") as HTMLInputElement;
+  const metaSourceUrl = document.getElementById("meta-source-url") as HTMLInputElement;
+  const downloadBtn = document.getElementById("download-btn") as HTMLButtonElement;
 
   let status: Status = "idle";
 
@@ -40,18 +45,23 @@ document.addEventListener("DOMContentLoaded", async () => {
     errorArea.style.display = "block";
     errorArea.textContent = message;
     progressArea.style.display = "none";
+    metadataForm.style.display = "none";
+    convertBtn.style.display = "";
     convertBtn.disabled = false;
+    downloadBtn.disabled = false;
     setStatus("error");
   }
 
   function showDone(filename: string): void {
     showProgress(`Downloaded: ${filename}`, 100);
+    convertBtn.style.display = "";
     convertBtn.disabled = false;
+    downloadBtn.disabled = false;
     setStatus("done");
   }
 
   convertBtn.addEventListener("click", async () => {
-    if (status === "extracting" || status === "fetching" || status === "building") {
+    if (status === "extracting" || status === "editing" || status === "fetching" || status === "building") {
       return;
     }
 
@@ -69,7 +79,18 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     port.onMessage.addListener((msg: WorkerMessage) => {
       switch (msg.type) {
+        case "metadata-preview":
+          setStatus("editing");
+          metaTitle.value = msg.title;
+          metaAuthor.value = msg.author;
+          metaSourceUrl.value = msg.sourceUrl;
+          metadataForm.style.display = "block";
+          progressArea.style.display = "none";
+          convertBtn.style.display = "none";
+          break;
+
         case "progress":
+          if (status === "editing") break;
           switch (msg.phase) {
             case "extracting":
               setStatus("extracting");
@@ -108,6 +129,20 @@ document.addEventListener("DOMContentLoaded", async () => {
         showError("Connection to background worker lost.");
       }
     });
+
+    downloadBtn.onclick = () => {
+      const confirmed: MetadataConfirmedMessage = {
+        type: "metadata-confirmed",
+        title: metaTitle.value,
+        author: metaAuthor.value,
+        sourceUrl: metaSourceUrl.value,
+      };
+      port.postMessage(confirmed);
+      metadataForm.style.display = "none";
+      downloadBtn.disabled = true;
+      setStatus("fetching");
+      showProgress("Fetching images...", 0);
+    };
 
     // Inject the content script to extract the article
     try {

@@ -23,4 +23,24 @@ export interface ErrorMessage {
   message: string;
 }
 
-export type WorkerMessage = ProgressMessage | DoneMessage | ErrorMessage;
+export interface MetadataPreviewMessage {
+  type: "metadata-preview";
+  title: string;
+  author: string;
+  sourceUrl: string;
+}
+
+export interface MetadataConfirmedMessage {
+  type: "metadata-confirmed";
+  title: string;
+  author: string;
+  sourceUrl: string;
+}
+
+export type WorkerMessage =
+  | ProgressMessage
+  | DoneMessage
+  | ErrorMessage
+  | MetadataPreviewMessage;
+
+export type PopupMessage = { tabId: number } | MetadataConfirmedMessage;

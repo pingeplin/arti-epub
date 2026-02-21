@@ -3,6 +3,8 @@ import type {
   ArticlePayload,
   WorkerMessage,
   ProgressMessage,
+  PopupMessage,
+  MetadataPreviewMessage,
 } from "../shared/types";
 
 // ---------------------------------------------------------------------------
@@ -512,15 +514,40 @@ async function convertToEpub(
 // ---------------------------------------------------------------------------
 
 const activePorts = new Map<number, chrome.runtime.Port>();
+const pendingPayloads = new Map<number, ArticlePayload>();
 
 chrome.runtime.onConnect.addListener((port: chrome.runtime.Port) => {
   if (port.name !== "epub-conversion") return;
 
   // The popup sends a { tabId } message to identify which tab this port is for,
   // since popup ports have no sender.tab.
-  port.onMessage.addListener((msg: { tabId?: number }) => {
-    if (msg.tabId !== undefined) {
+  port.onMessage.addListener((msg: PopupMessage) => {
+    if ("tabId" in msg) {
       activePorts.set(msg.tabId, port);
+    } else if (msg.type === "metadata-confirmed") {
+      // Find the tabId for this port
+      let portTabId: number | undefined;
+      for (const [tid, p] of activePorts) {
+        if (p === port) {
+          portTabId = tid;
+          break;
+        }
+      }
+      if (portTabId === undefined) return;
+
+      const payload = pendingPayloads.get(portTabId);
+      if (!payload) return;
+      pendingPayloads.delete(portTabId);
+
+      // Merge edited metadata
+      payload.title = msg.title;
+      payload.author = msg.author;
+      payload.sourceUrl = msg.sourceUrl;
+
+      convertToEpub(payload, port).catch((err: unknown) => {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        sendError(port, errMsg);
+      });
     }
   });
 
@@ -529,6 +556,7 @@ chrome.runtime.onConnect.addListener((port: chrome.runtime.Port) => {
     for (const [tabId, p] of activePorts) {
       if (p === port) {
         activePorts.delete(tabId);
+        pendingPayloads.delete(tabId);
         break;
       }
     }
@@ -556,17 +584,29 @@ chrome.runtime.onMessage.addListener(
 
     if (message.action !== "convert-to-epub" || !message.payload) return false;
 
-    convertToEpub(message.payload, port)
-      .then(() => {
-        sendResponse({ success: true });
-      })
-      .catch((err: unknown) => {
-        const errMsg = err instanceof Error ? err.message : String(err);
-        sendError(port, errMsg);
-        sendResponse({ success: false, error: errMsg });
-      });
+    const payload = message.payload;
+    if (tabId !== undefined) {
+      pendingPayloads.set(tabId, payload);
+    }
 
-    // Return true to indicate we will send response asynchronously
-    return true;
+    // Send metadata preview to popup for editing
+    if (port) {
+      const preview: MetadataPreviewMessage = {
+        type: "metadata-preview",
+        title: payload.title || "Untitled Article",
+        author: payload.author ?? "",
+        sourceUrl: payload.sourceUrl,
+      };
+      try {
+        port.postMessage(preview);
+      } catch {
+        // Port disconnected
+      }
+    }
+
+    sendResponse({ success: true });
+
+    // Response sent synchronously
+    return false;
   },
 );
