@@ -22,7 +22,7 @@ A Chrome extension that extracts article content using Mozilla's Readability.js,
 Requires [Bun](https://bun.sh/).
 
 ```bash
-git clone https://github.com/your-username/arti-epub.git
+git clone git@github.com:pingeplin/arti-epub.git
 cd arti-epub
 bun install
 bun run build
