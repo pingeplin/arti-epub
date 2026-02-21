@@ -1,12 +1,10 @@
 import type { WorkerMessage, MetadataConfirmedMessage } from "../shared/types";
 
-type Status = "idle" | "extracting" | "editing" | "fetching" | "building" | "done" | "error";
+type Status = "idle" | "extracting" | "fetching" | "building" | "done" | "error";
 
 const RESTRICTED_PROTOCOLS = ["chrome:", "chrome-extension:", "about:", "devtools:", "edge:"];
 
 document.addEventListener("DOMContentLoaded", async () => {
-  const titlePreview = document.getElementById("title-preview")!;
-  const convertBtn = document.getElementById("convert-btn") as HTMLButtonElement;
   const progressArea = document.getElementById("progress-area")!;
   const progressBarFill = document.getElementById("progress-bar-fill")!;
   const statusText = document.getElementById("status-text")!;
@@ -23,12 +21,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
   if (!tab?.url || RESTRICTED_PROTOCOLS.some((p) => tab.url!.startsWith(p))) {
-    titlePreview.textContent = "This page cannot be converted.";
-    convertBtn.disabled = true;
+    metadataForm.style.display = "none";
+    errorArea.style.display = "block";
+    errorArea.textContent = "This page cannot be converted.";
     return;
   }
 
-  titlePreview.textContent = tab.title || tab.url;
+  // Pre-fill form with what we know from the tab
+  metaTitle.value = tab.title || "";
+  metaSourceUrl.value = tab.url;
 
   function setStatus(newStatus: Status): void {
     status = newStatus;
@@ -45,27 +46,24 @@ document.addEventListener("DOMContentLoaded", async () => {
     errorArea.style.display = "block";
     errorArea.textContent = message;
     progressArea.style.display = "none";
-    metadataForm.style.display = "none";
-    convertBtn.style.display = "";
-    convertBtn.disabled = false;
+    metadataForm.style.display = "block";
     downloadBtn.disabled = false;
     setStatus("error");
   }
 
   function showDone(filename: string): void {
     showProgress(`Downloaded: ${filename}`, 100);
-    convertBtn.style.display = "";
-    convertBtn.disabled = false;
+    metadataForm.style.display = "block";
     downloadBtn.disabled = false;
     setStatus("done");
   }
 
-  convertBtn.addEventListener("click", async () => {
-    if (status === "extracting" || status === "editing" || status === "fetching" || status === "building") {
+  downloadBtn.addEventListener("click", async () => {
+    if (status === "extracting" || status === "fetching" || status === "building") {
       return;
     }
 
-    convertBtn.disabled = true;
+    downloadBtn.disabled = true;
     errorArea.style.display = "none";
     setStatus("extracting");
     showProgress("Extracting article...", 0);
@@ -80,17 +78,21 @@ document.addEventListener("DOMContentLoaded", async () => {
     port.onMessage.addListener((msg: WorkerMessage) => {
       switch (msg.type) {
         case "metadata-preview":
-          setStatus("editing");
-          metaTitle.value = msg.title;
-          metaAuthor.value = msg.author;
-          metaSourceUrl.value = msg.sourceUrl;
-          metadataForm.style.display = "block";
-          progressArea.style.display = "none";
-          convertBtn.style.display = "none";
+          // Auto-confirm with current form values
+          {
+            const confirmed: MetadataConfirmedMessage = {
+              type: "metadata-confirmed",
+              title: metaTitle.value,
+              author: metaAuthor.value,
+              sourceUrl: metaSourceUrl.value,
+            };
+            port.postMessage(confirmed);
+            setStatus("fetching");
+            showProgress("Fetching images...", 0);
+          }
           break;
 
         case "progress":
-          if (status === "editing") break;
           switch (msg.phase) {
             case "extracting":
               setStatus("extracting");
@@ -129,20 +131,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         showError("Connection to background worker lost.");
       }
     });
-
-    downloadBtn.onclick = () => {
-      const confirmed: MetadataConfirmedMessage = {
-        type: "metadata-confirmed",
-        title: metaTitle.value,
-        author: metaAuthor.value,
-        sourceUrl: metaSourceUrl.value,
-      };
-      port.postMessage(confirmed);
-      metadataForm.style.display = "none";
-      downloadBtn.disabled = true;
-      setStatus("fetching");
-      showProgress("Fetching images...", 0);
-    };
 
     // Inject the content script to extract the article
     try {
