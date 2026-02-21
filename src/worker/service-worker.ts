@@ -492,22 +492,19 @@ async function convertToEpub(
 
   sendProgress(port, "building-epub", 1, 1);
 
-  // Generate the zip as a blob
-  const blob = await zip.generateAsync({ type: "blob", mimeType: "application/epub+zip" });
-  const blobUrl = URL.createObjectURL(blob);
+  // Generate the zip as a base64 data URL (service workers lack URL.createObjectURL)
+  const base64 = await zip.generateAsync({ type: "base64" });
+  const dataUrl = `data:application/epub+zip;base64,${base64}`;
 
   // Trigger download
   const filename = `${sanitizeFilename(title)}.epub`;
 
   await chrome.downloads.download({
-    url: blobUrl,
+    url: dataUrl,
     filename,
   });
 
   sendDone(port, filename);
-
-  // Clean up blob URL after a short delay to allow download to start
-  setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
 }
 
 // ---------------------------------------------------------------------------
